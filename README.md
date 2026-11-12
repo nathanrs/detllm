@@ -108,7 +108,7 @@ that same computation through radically different execution paths:
 
 Those variations are then run on three machines that share no silicon: an
 **A100 box** (Ampere tensor cores + an AMD EPYC 7J13), an **H100 box**
-(Hopper + an Intel Xeon Platinum 8480+), and an **Apple M5 Max** (ARM,
+(Hopper + an Intel Xeon Platinum 8480+), and an **Apple M1 Pro** (ARM,
 macOS). The two NVIDIA boxes run all four; the Mac has no CUDA, so it runs
 the reference path only. All three CUDA configurations use CUDA-graphed
 decode. Same artifact `6658cea4dd89c613…` for every row, 512 generated
@@ -124,13 +124,13 @@ tokens for every row, hashes abbreviated:
 | H100 | split prefill + token-by-token | `64430dd985f8` | `246e001ebbfd` |
 | AMD EPYC 7J13 (CPU) | batch 1 | `64430dd985f8` | `02880fd41404` |
 | Intel Xeon 8480+ (CPU) | batch 1 | `64430dd985f8` | `22af55b4f422` |
-| Apple M5 Max (CPU) | batch 1 | `64430dd985f8` | `54ed3db507f9` |
+| Apple M1 Pro (CPU) | batch 1 | `64430dd985f8` | `54ed3db507f9` |
 | | | **1 unique hash** ✅ | **9 unique hashes** ❌ |
 
 **Nine int8 runs, one logits hash. Nine fp16 runs, nine.**
 
 The int8 column is the thesis at full strength: **NVIDIA Ampere, NVIDIA
-Hopper, an AMD EPYC, an Intel Xeon, and an Apple M5 Max — four vendors and
+Hopper, an AMD EPYC, an Intel Xeon, and an Apple M1 Pro — four vendors and
 three instruction sets — emit the same 512-step logits hash, bit for
 bit.** Three of those rows share no kernel with the CUDA ones: the reference
 backend runs the same integer semantics entirely through plain CPU integer
@@ -150,9 +150,19 @@ generate the **same 512 tokens** — greedy decoding hid the divergence below
 the argmax the whole way, across a GPU generation and a CPU vendor change.
 The measured mechanism: batch composition perturbs this prompt's step-0
 logits by up to **0.094**, while the top-1/top-2 margin happens to be
-**2.66** — a 28× cushion. The M5 Max is the ninth row, and it is where the
-cushion runs out: same weights, same prompt, same greedy decode, same
-dtype, genuinely different text. Every generation is one near-tie away from
+**2.66** — a 28× cushion. That cushion is atypical: 45 of the 512 steps have
+a top-two gap under 0.5, the smallest 0.016 (one fp16 ulp at that
+magnitude). The M1 Pro is the ninth row, and it is where the cushion runs
+out. At step 457 the A100's top two candidates, " introduces" and " is",
+are two ulps apart; on the M1 Pro both land on exactly 18.09375, the
+lowest-id tie-break picks " is", and the text forks:
+
+> **A100:** The first line *introduces* the question, and the subsequent lines elaborate…<br>
+> **M1 Pro:** The first line *is* "Shall I compare thee to a summer's day?" and the second line…
+
+Same weights, same prompt, same greedy decode, same dtype, genuinely
+different text. Two steps earlier, three runs had already hit exact ties
+that the tie-break happened to resolve toward the original token. Every generation is one near-tie away from
 two "identical" deployments quietly disagreeing — which is what makes float
 nondeterminism so insidious, and what the int8 column proves is optional.
 
@@ -191,7 +201,7 @@ hf download nathanbarry/detllm-qwen3-0.6b-int8 --local-dir artifacts/qwen3-0.6b-
 The demo prints `sha256(model.safetensors)` on startup (this artifact:
 `6658cea4dd89c613…`); two machines are only comparable when it matches.
 On Apple silicon, run the `int8-cpu-b1` config — the reference backend is
-the Apple path per the spec, and it is the M5 Max row in the table above.
+the Apple path per the spec, and it is the M1 Pro row in the table above.
 
 ## Usage
 
